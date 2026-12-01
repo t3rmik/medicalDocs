@@ -493,3 +493,210 @@ textarea::placeholder {
     font-size: 16px;
   }
 }
+
+
+/* Reliable document printing: remove the app viewport and pagination decorations,
+   then let the browser lay out the actual editor content in continuous A4/custom pages. */
+@media print {
+  @page { size: A4; margin: 0; }
+
+  html, body, #__next {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    background-image: none !important;
+  }
+
+  [data-md-app-root="true"],
+  [data-md-main-layout="true"],
+  [data-md-print-root="true"],
+  [data-md-editor-shell="true"] {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+
+  [data-md-app-root="true"] { flex: none !important; }
+  [data-md-main-layout="true"] { flex: none !important; }
+  [data-md-print-root="true"] { flex: none !important; }
+  [data-md-editor-shell="true"] { flex: none !important; }
+
+  [data-md-header="true"],
+  [data-md-sidebar-root="true"],
+  [data-md-ribbon="true"],
+  [data-md-statusbar="true"],
+  [data-md-ink-toolbar="true"],
+  [data-md-editor-shell="true"] .medicaldocs-image-toolbar,
+  [data-md-editor-shell="true"] .medicaldocs-image-resize-handle {
+    display: none !important;
+  }
+
+  [data-md-editor-shell="true"] > div.min-h-0.flex-1.overflow-auto {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  [data-md-editor-shell="true"] > div.min-h-0.flex-1.overflow-auto > div[style*="zoom"] {
+    zoom: 1 !important;
+    transform: none !important;
+  }
+
+  .ProseMirror.rm-with-pagination.editor-page {
+    display: block !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    width: var(--md-page-width, 210mm) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding:
+      var(--md-page-padding-top, 4mm)
+      var(--md-page-padding-right, 4mm)
+      var(--md-page-padding-bottom, 4mm)
+      var(--md-page-padding-left, 4mm) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #1e293b !important;
+    transition: none !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  /* PaginationPlus inserts these elements as editing-only decorations.
+     They are not document content and must not consume print space. */
+  .rm-pages-wrapper,
+  .rm-first-page-header,
+  .rm-pagination-gap,
+  .rm-page-header,
+  .rm-page-footer,
+  .rm-br-decoration {
+    display: none !important;
+  }
+
+  .ProseMirror.rm-with-pagination table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0.8em 0 !important;
+    overflow: visible !important;
+    border-collapse: collapse !important;
+    table-layout: auto !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+  .ProseMirror.rm-with-pagination .tableWrapper {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0.8em 0 !important;
+    overflow: visible !important;
+  }
+
+  .ProseMirror.rm-with-pagination table thead { display: table-header-group !important; }
+  .ProseMirror.rm-with-pagination table tfoot { display: table-footer-group !important; }
+  .ProseMirror.rm-with-pagination table tbody,
+  .ProseMirror.rm-with-pagination .table-row-group {
+    display: table-row-group !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .ProseMirror.rm-with-pagination table tr {
+    display: table-row !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .ProseMirror.rm-with-pagination table th,
+  .ProseMirror.rm-with-pagination table td {
+    display: table-cell !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    word-break: normal !important;
+    overflow-wrap: anywhere !important;
+    vertical-align: top !important;
+  }
+  .ProseMirror.rm-with-pagination .column-resize-handle,
+  .ProseMirror.rm-with-pagination .selectedCell::after {
+    display: none !important;
+  }
+  .ProseMirror.rm-with-pagination *:has(> br.ProseMirror-trailingBreak:only-child) {
+    display: block !important;
+    width: auto !important;
+  }
+
+  .ProseMirror .medicaldocs-resizable-image,
+  .ProseMirror .editor-image {
+    display: block !important;
+    max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .ProseMirror .editor-image img,
+  .ProseMirror .medicaldocs-resizable-image img {
+    display: block !important;
+    max-width: 100% !important;
+    height: auto !important;
+    object-fit: contain !important;
+    outline: none !important;
+  }
+
+  .ProseMirror p { orphans: 3; widows: 3; }
+  .ProseMirror li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .ProseMirror h1,
+  .ProseMirror h2,
+  .ProseMirror h3,
+  .ProseMirror h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+  }
+  .ProseMirror .page-break-marker {
+    display: block !important;
+    height: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+  .ProseMirror .page-break-marker::after { display: none !important; }
+}

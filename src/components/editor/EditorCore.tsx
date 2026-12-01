@@ -339,7 +339,7 @@ export default function EditorCore({ initialContent, onChange, isSaving, documen
 
   return (
     <div data-md-editor-shell="true" className="flex h-full w-full flex-col bg-gradient-to-br from-slate-100 via-teal-50 to-[#e5eff2]">
-      <Ribbon editor={editor} onToggleInk={toggleInkMode} inkMode={inkMode} />
+      <Ribbon editor={editor} onToggleInk={toggleInkMode} inkMode={inkMode} documentVersion={documentVersion} />
       {inkMode && (
         <div data-md-ink-toolbar="true" className="z-40 flex flex-wrap items-center gap-2 border-b border-indigo-200 bg-white px-3 py-2 shadow-sm sm:px-4">
           <span className="mr-1 inline-flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900"><span className="h-2.5 w-2.5 rounded-full bg-indigo-600" />Penna attiva</span>

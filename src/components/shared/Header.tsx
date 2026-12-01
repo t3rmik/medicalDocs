@@ -26,6 +26,7 @@ interface HeaderProps {
   isSaving: boolean;
   onTitleChange: (newTitle: string) => void;
   onOpenAIStudio: () => void;
+  onPrint: () => void;
 }
 
 export function Header({
@@ -37,6 +38,7 @@ export function Header({
   isSaving,
   onTitleChange,
   onOpenAIStudio,
+  onPrint,
 }: HeaderProps) {
   const [activeMenu, setActiveMenu] = useState<'file' | 'export' | null>(null)
   const [isPaletteOpen, setIsPaletteOpen] = useState(false)
@@ -84,7 +86,7 @@ export function Header({
   const commands = [
     { id: 'new', label: 'Nuovo documento', description: 'Inizia con un documento vuoto', section: 'Documento', keywords: 'crea nuovo file', icon: FilePlus, action: onNewDocument },
     { id: 'open', label: 'Apri o importa', description: 'Carica un file Word, PDF, TXT o HTML', section: 'Documento', keywords: 'carica importa apri upload', icon: FolderOpen, action: onOpenClick },
-    { id: 'print', label: 'Stampa o salva in PDF', description: 'Apri la finestra di stampa del browser', section: 'Documento', keywords: 'stampa print pdf', icon: Printer, action: () => window.print() },
+    { id: 'print', label: 'Stampa o salva in PDF', description: 'Apri la finestra di stampa del browser', section: 'Documento', keywords: 'stampa print pdf', icon: Printer, action: onPrint },
     { id: 'word', label: 'Esporta in Word', description: 'Scarica una copia modificabile (.docx)', section: 'Esporta', keywords: 'docx microsoft word scarica', icon: Download, action: () => onExport('word') },
     { id: 'pdf', label: 'Esporta in PDF', description: 'Crea una copia pronta per la condivisione', section: 'Esporta', keywords: 'pdf scarica stampa', icon: Download, action: () => onExport('pdf') },
     { id: 'html', label: 'Esporta in HTML', description: 'Salva una pagina web', section: 'Esporta', keywords: 'html web sito', icon: Download, action: () => onExport('html') },
@@ -155,7 +157,7 @@ export function Header({
                       <FolderOpen className="h-4 w-4 text-teal-600" /> Apri / importa...
                     </button>
                     <div className="my-1 border-t border-slate-100" />
-                    <button type="button" role="menuitem" onClick={() => runMenuAction(() => window.print())} className={menuItemClass}>
+                    <button type="button" role="menuitem" onClick={() => runMenuAction(onPrint)} className={menuItemClass}>
                       <Printer className="h-4 w-4 text-slate-500" /> Stampa / salva in PDF
                     </button>
                   </div>

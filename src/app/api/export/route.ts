@@ -53,10 +53,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
     }
 
-    const { content, title, format } = payload as {
+    const { content, title, format, pageLayout } = payload as {
       content?: unknown;
       title?: unknown;
       format?: unknown;
+      pageLayout?: unknown;
+    };
+
+    const layout = pageLayout && typeof pageLayout === 'object'
+      ? pageLayout as Record<string, unknown>
+      : {};
+    const rawMargins = layout.margins && typeof layout.margins === 'object'
+      ? layout.margins as Record<string, unknown>
+      : {};
+    const safeMillimeters = (value: unknown, fallback: number, min: number, max: number) => {
+      const parsed = typeof value === 'number' ? value : Number(value);
+      return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
+    };
+    const pageWidthMm = safeMillimeters(layout.widthMm, 210, 100, 450);
+    const pageHeightMm = safeMillimeters(layout.heightMm, 297, 100, 450);
+    const pageMarginsMm = {
+      top: safeMillimeters(rawMargins.topMm, 4, 0, 40),
+      right: safeMillimeters(rawMargins.rightMm, 4, 0, 40),
+      bottom: safeMillimeters(rawMargins.bottomMm, 4, 0, 40),
+      left: safeMillimeters(rawMargins.leftMm, 4, 0, 40),
     };
 
     if (typeof content !== 'string' || content.length > MAX_CONTENT_LENGTH) {
@@ -85,6 +105,17 @@ export async function POST(req: Request) {
       /<div\b(?=[^>]*data-page-break=["']true["'])[^>]*>\s*<\/div>/gi,
       '<div class="page-break" style="page-break-after: always;"></div>'
     );
+
+    if (format === 'pdf') {
+      const imageSources = Array.from(exportContent.matchAll(/<img\b[^>]*\bsrc\s*=\s*(["'])(.*?)\1/gi), (match) => match[2]);
+      const unembeddedImage = imageSources.find((src) => !/^data:image\/(?:png|jpe?g|gif|webp|svg\+xml);/i.test(src));
+      if (unembeddedImage) {
+        return NextResponse.json(
+          { error: 'Una o più immagini non sono state incorporate nel PDF. Ricaricale dal dispositivo o usa Stampa dal browser.' },
+          { status: 422 }
+        );
+      }
+    }
 
     if (format === 'html') {
       const entities: Record<string, string> = {
@@ -178,25 +209,42 @@ export async function POST(req: Request) {
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>${safeTitle}</title>
           <style>
-            body { font-family: Calibri, Arial, sans-serif; margin: 0; color: #1e293b; line-height: 1.55; overflow-wrap: anywhere; }
-            h1, h2, h3 { color: #0f172a; }
-            table { border-collapse: collapse; width: 100%; }
-            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
-            img { max-width: 100%; height: auto; }
-            .page-break { break-before: page; page-break-before: always; height: 0; }
+            @page { size: ${pageWidthMm}mm ${pageHeightMm}mm; margin: 0; }
+            *, *::before, *::after { box-sizing: border-box; }
+            html, body { width: 100%; min-height: 0; margin: 0; padding: 0; background: #fff; }
+            body { font-family: Calibri, "Segoe UI", Arial, sans-serif; color: #1e293b; font-size: 11pt; line-height: 1.45; overflow-wrap: normal; word-break: normal; }
+            .print-document {
+              width: ${pageWidthMm}mm; min-height: 0; margin: 0;
+              padding: ${pageMarginsMm.top}mm ${pageMarginsMm.right}mm ${pageMarginsMm.bottom}mm ${pageMarginsMm.left}mm;
+              box-sizing: border-box;
+            }
+            h1, h2, h3, h4 { color: #0f172a; break-after: avoid; page-break-after: avoid; break-inside: avoid; }
+            p { orphans: 3; widows: 3; }
+            ul, ol { padding-left: 1.5rem; }
+            li { break-inside: avoid; page-break-inside: avoid; }
+            table { display: table !important; border-collapse: collapse; width: 100%; max-width: 100%; table-layout: auto; margin: 0; break-inside: auto; }
+            thead { display: table-header-group; }
+            tfoot { display: table-footer-group; }
+            tbody { display: table-row-group !important; max-height: none !important; overflow: visible !important; }
+            tr { display: table-row !important; break-inside: avoid; page-break-inside: avoid; }
+            th, td { display: table-cell !important; border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; max-height: none !important; overflow: visible !important; word-break: normal; overflow-wrap: anywhere; }
+            img { display: block; max-width: 100% !important; max-height: calc(${pageHeightMm - pageMarginsMm.top - pageMarginsMm.bottom}mm) !important; height: auto !important; width: auto; object-fit: contain; break-inside: avoid; page-break-inside: avoid; }
+            .page-break { display: block; height: 0; break-before: page; page-break-before: always; }
           </style>
         </head>
         <body>
-          ${exportContent}
+          <main class="print-document">${exportContent}</main>
         </body>
       </html>
     `;
 
     await page.setContent(htmlTemplate, { waitUntil: 'load', timeout: 20_000 });
     const pdfBuffer = await page.pdf({
-      format: 'A4',
+      width: `${pageWidthMm}mm`,
+      height: `${pageHeightMm}mm`,
       printBackground: true,
-      margin: { top: '20mm', bottom: '20mm', left: '20mm', right: '20mm' },
+      preferCSSPageSize: true,
+      margin: { top: '0mm', bottom: '0mm', left: '0mm', right: '0mm' },
     });
 
     return new NextResponse(toExactArrayBuffer(pdfBuffer), {

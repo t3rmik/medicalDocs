@@ -21,6 +21,71 @@ const PdfAnnotator = dynamic(
   { ssr: false }
 )
 
+async function prepareHtmlForPdf(html: string): Promise<string> {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const images = Array.from(parsed.querySelectorAll('img'));
+
+  await Promise.all(images.map(async (image) => {
+    const source = image.getAttribute('src')?.trim();
+    if (!source) {
+      throw new Error('Nel documento è presente un’immagine senza file sorgente. Rimuovila o reinseriscila prima della stampa.');
+    }
+    image.removeAttribute('srcset');
+    if (/^data:image\/(?:png|jpe?g|gif|webp|svg\+xml);/i.test(source)) return;
+
+    let imageUrl: URL;
+    try {
+      imageUrl = new URL(source, window.location.href);
+    } catch {
+      throw new Error('Una delle immagini del documento ha un indirizzo non valido.');
+    }
+    if (!['http:', 'https:', 'blob:'].includes(imageUrl.protocol)) {
+      throw new Error('Una delle immagini usa un formato non supportato per il PDF.');
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(imageUrl.toString(), {
+        mode: 'cors',
+        credentials: imageUrl.origin === window.location.origin ? 'same-origin' : 'omit',
+        cache: 'no-store',
+      });
+    } catch {
+      throw new Error(
+        'Impossibile incorporare l’immagine collegata a ' + imageUrl.hostname +
+        ': il sito non consente il caricamento dal browser. Scaricala e reinseriscila con “Immagine dal dispositivo”.'
+      );
+    }
+    if (!response.ok) {
+      throw new Error('Non riesco a scaricare un’immagine del documento (errore HTTP ' + response.status + ').');
+    }
+
+    const blob = await response.blob();
+    if (!blob.type.toLowerCase().startsWith('image/')) {
+      throw new Error('Un collegamento del documento non restituisce un file immagine valido.');
+    }
+    if (blob.size > 1_500_000) {
+      throw new Error('Un’immagine è troppo pesante per il PDF. Ridimensionala o reinseriscila dal dispositivo.');
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Non riesco a preparare un’immagine per la stampa.'));
+      reader.onerror = () => reject(new Error('Non riesco a leggere un’immagine del documento.'));
+      reader.readAsDataURL(blob);
+    });
+    image.setAttribute('src', dataUrl);
+  }));
+
+  const prepared = parsed.body.innerHTML;
+  if (new TextEncoder().encode(prepared).byteLength > 2_900_000) {
+    throw new Error('Il documento con le immagini incorporate supera il limite di esportazione PDF. Riduci le immagini o dividi il documento.');
+  }
+  return prepared;
+}
+
 export default function Home() {
   const [activeDoc, setActiveDoc] = useState<MedicalDocument>({
     title: 'Appunti_Studio_Laurea',
@@ -291,18 +356,64 @@ export default function Home() {
     }
   };
 
+  const handlePrint = () => {
+    const editorRoot = document.querySelector<HTMLElement>('.ProseMirror.rm-with-pagination');
+    const readMm = (property: string, fallback: number) => {
+      const raw = editorRoot?.style.getPropertyValue(property) || '';
+      const parsed = Number.parseFloat(raw);
+      return Number.isFinite(parsed) ? Math.min(450, Math.max(0, parsed)) : fallback;
+    };
+    const widthMm = readMm('--md-page-width', 210);
+    const heightMm = readMm('--md-page-height', 297);
+    const styleId = 'medicaldocs-runtime-print-page-size';
+    let style = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement('style');
+      style.id = styleId;
+      document.head.appendChild(style);
+    }
+    style.textContent = '@media print { @page { size: ' + widthMm + 'mm ' + heightMm + 'mm; margin: 0; } }';
+    window.print();
+  };
+
   const handleExport = async (format: string) => {
     setLoadingFormat(format);
     const toastId = toast.loading('Generazione file in corso...');
     try {
       const doc = activeDocRef.current;
-      if (format !== 'pdf' && doc.content.length > 2_900_000) {
+      let contentForExport = doc.content;
+      let pageLayout: {
+        widthMm: number;
+        heightMm: number;
+        margins: { topMm: number; rightMm: number; bottomMm: number; leftMm: number };
+      } | undefined;
+
+      if (format === 'pdf') {
+        contentForExport = await prepareHtmlForPdf(doc.content);
+        const editorRoot = document.querySelector<HTMLElement>('.ProseMirror.rm-with-pagination');
+        const readMm = (property: string, fallback: number) => {
+          const raw = editorRoot?.style.getPropertyValue(property) || '';
+          const parsed = Number.parseFloat(raw);
+          return Number.isFinite(parsed) ? Math.min(450, Math.max(0, parsed)) : fallback;
+        };
+        pageLayout = {
+          widthMm: readMm('--md-page-width', 210),
+          heightMm: readMm('--md-page-height', 297),
+          margins: {
+            topMm: readMm('--md-page-padding-top', 4),
+            rightMm: readMm('--md-page-padding-right', 4),
+            bottomMm: readMm('--md-page-padding-bottom', 4),
+            leftMm: readMm('--md-page-padding-left', 4),
+          },
+        };
+      } else if (doc.content.length > 2_900_000) {
         throw new Error('Il documento è troppo grande per l’esportazione server. Riduci o dividi le immagini e riprova.');
       }
+
       const res = await fetch('/api/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: doc.content, format, title: doc.title }),
+        body: JSON.stringify({ content: contentForExport, format, title: doc.title, pageLayout }),
       });
 
       if (!res.ok) {
@@ -338,7 +449,7 @@ export default function Home() {
           "Il server non è riuscito a generare il PDF. Si aprirà la stampa del documento: scegli “Salva come PDF”.",
           { id: toastId, duration: 9000 }
         );
-        window.setTimeout(() => window.print(), 350);
+        window.setTimeout(handlePrint, 350);
       } else {
         toast.error(
           err instanceof Error ? err.message : "Errore durante l'esportazione.",
@@ -351,9 +462,10 @@ export default function Home() {
   };
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50">
+    <div data-md-app-root="true" className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50">
       <Header 
-        onExport={handleExport} 
+        onExport={handleExport}
+        onPrint={handlePrint} 
         loadingFormat={loadingFormat} 
         onOpenClick={() => setIsFileOpenerOpen(true)}
         onNewDocument={handleNewDocument}
@@ -368,7 +480,7 @@ export default function Home() {
           <PdfAnnotator file={pdfAnnotatorFile} onClose={() => setPdfAnnotatorFile(null)} />
         </div>
       ) : (
-        <div className="flex flex-1 overflow-hidden">
+        <div data-md-main-layout="true" className="flex flex-1 overflow-hidden">
           <Sidebar 
             onLoadDocument={loadDocument} 
             onUpdateDocumentMetadata={handleUpdateDocumentMetadata}
@@ -376,7 +488,7 @@ export default function Home() {
             currentHtml={activeDoc.content}
             onDuplicateDocument={handleDuplicateDocument}
           />
-          <main className="flex-1 flex flex-col relative overflow-hidden print:overflow-visible print:bg-white">
+          <main data-md-print-root="true" className="flex-1 flex flex-col relative overflow-hidden print:overflow-visible print:bg-white">
             <MedicalEditor 
               documentVersion={documentVersion}
               onChange={handleContentChange}
