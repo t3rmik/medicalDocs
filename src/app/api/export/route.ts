@@ -107,8 +107,8 @@ export async function POST(req: Request) {
     );
 
     if (format === 'pdf') {
-      const imageSources = Array.from(exportContent.matchAll(/<img\\b[^>]*\\bsrc\\s*=\\s*(["'])(.*?)\\1/gi), (match) => match[2]);
-      const unembeddedImage = imageSources.find((src) => !/^data:image\\/(?:png|jpe?g|gif|webp|svg\\+xml);/i.test(src));
+      const imageSources = Array.from(exportContent.matchAll(/<img\b[^>]*\bsrc\s*=\s*(["'])(.*?)\1/gi), (match) => match[2]);
+      const unembeddedImage = imageSources.find((src) => !/^data:image\/(?:png|jpe?g|gif|webp|svg\+xml);/i.test(src));
       if (unembeddedImage) {
         return NextResponse.json(
           { error: 'Una o più immagini non sono state incorporate nel PDF. Ricaricale dal dispositivo o usa Stampa dal browser.' },
