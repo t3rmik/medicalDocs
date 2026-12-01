@@ -595,8 +595,7 @@ textarea::placeholder {
     display: none !important;
   }
 
-  .ProseMirror.rm-with-pagination table,
-  .ProseMirror.rm-with-pagination .tableWrapper {
+  .ProseMirror.rm-with-pagination table {
     display: table !important;
     width: 100% !important;
     min-width: 0 !important;
@@ -609,6 +608,16 @@ textarea::placeholder {
     table-layout: auto !important;
     break-inside: auto !important;
     page-break-inside: auto !important;
+  }
+  .ProseMirror.rm-with-pagination .tableWrapper {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0.8em 0 !important;
+    overflow: visible !important;
   }
 
   .ProseMirror.rm-with-pagination table thead { display: table-header-group !important; }
