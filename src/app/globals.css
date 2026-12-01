@@ -4298,7 +4298,7 @@ button[data-md-sidebar-expand="true"]:focus-visible { outline: 2px solid #3cbdb5
     box-sizing: border-box !important;
     width: var(--md-page-width, 210mm) !important;
     max-width: none !important;
-    min-height: var(--md-page-height, 297mm) !important;
+    min-height: 0 !important;
     height: auto !important;
     padding: var(--md-page-padding-top, 4mm) var(--md-page-padding-right, 4mm)
              var(--md-page-padding-bottom, 4mm) var(--md-page-padding-left, 4mm) !important;
