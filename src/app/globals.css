@@ -4203,3 +4203,159 @@ button[data-md-sidebar-expand="true"]:focus-visible { outline: 2px solid #3cbdb5
     user-select: none !important;
   }
 }
+
+
+/* MedicalDocs: print only the document canvas, never the application chrome. */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  [data-md-app-shell="true"] {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    isolation: auto !important;
+  }
+
+  /* Header, left navigation, ribbon, editor controls and status are not document content. */
+  [data-md-header="true"],
+  [data-md-sidebar-root="true"],
+  [data-md-ribbon="true"],
+  [data-md-ink-toolbar="true"],
+  [data-md-ink-quick-history="true"],
+  [data-md-statusbar="true"],
+  .medicaldocs-image-toolbar,
+  .medicaldocs-image-resize-handle {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  [data-md-workspace="true"] {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  [data-md-workspace="true"] > main {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  [data-md-editor-shell="true"] {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  [data-md-editor-viewport="true"] {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  [data-md-editor-zoom-wrapper="true"] {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    zoom: 1 !important;
+    transform: none !important;
+  }
+
+  .ProseMirror.editor-page {
+    display: block !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    width: var(--md-page-width, 210mm) !important;
+    max-width: none !important;
+    min-height: var(--md-page-height, 297mm) !important;
+    height: auto !important;
+    padding: var(--md-page-padding-top, 4mm) var(--md-page-padding-right, 4mm)
+             var(--md-page-padding-bottom, 4mm) var(--md-page-padding-left, 4mm) !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  .ProseMirror.editor-page img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  .ProseMirror.editor-page .medicaldocs-resizable-image {
+    display: block !important;
+    max-width: 100% !important;
+    margin: 1rem auto !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .ProseMirror.editor-page .medicaldocs-resizable-image img {
+    max-width: 100% !important;
+    height: auto !important;
+    outline: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    cursor: auto !important;
+  }
+
+  .ProseMirror.editor-page .ProseMirror-selectednode {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  .ProseMirror.editor-page table {
+    max-width: 100% !important;
+    border-collapse: collapse;
+  }
+
+  .ProseMirror.editor-page tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .ProseMirror.editor-page td,
+  .ProseMirror.editor-page th {
+    overflow-wrap: anywhere;
+  }
+
+  .ProseMirror.editor-page .page-break-marker {
+    height: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+}
