@@ -4232,6 +4232,8 @@ button[data-md-sidebar-expand="true"]:focus-visible { outline: 2px solid #3cbdb5
   [data-md-ink-toolbar="true"],
   [data-md-ink-quick-history="true"],
   [data-md-statusbar="true"],
+  [data-rht-toaster],
+  [data-sonner-toaster],
   .medicaldocs-image-toolbar,
   .medicaldocs-image-resize-handle {
     display: none !important;
