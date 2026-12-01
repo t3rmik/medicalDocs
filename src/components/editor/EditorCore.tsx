@@ -535,7 +535,7 @@ export default function EditorCore({ initialContent, onChange, isSaving, documen
 
   return (
     <div data-md-editor-shell="true" className="flex h-full w-full flex-col bg-gradient-to-br from-slate-100 via-teal-50 to-[#e5eff2]">
-      <Ribbon editor={editor} onToggleInk={toggleInkMode} inkMode={inkMode} />
+      <Ribbon editor={editor} onToggleInk={toggleInkMode} inkMode={inkMode} documentVersion={documentVersion} />
       {inkMode && (
         <div data-md-ink-toolbar="true" data-md-ink-collapsed={inkToolbarCollapsed ? 'true' : 'false'} className="z-40 flex flex-wrap items-center gap-2 border-b border-indigo-200 bg-white px-3 py-2 shadow-sm sm:px-4">
           {inkToolbarCollapsed ? (
