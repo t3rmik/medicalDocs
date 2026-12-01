@@ -668,7 +668,8 @@ textarea::placeholder {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
-  .ProseMirror .editor-image img {
+  .ProseMirror .editor-image img,
+  .ProseMirror .medicaldocs-resizable-image img {
     display: block !important;
     max-width: 100% !important;
     height: auto !important;
