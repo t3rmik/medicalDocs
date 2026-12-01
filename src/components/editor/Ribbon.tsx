@@ -432,7 +432,7 @@ export function Ribbon({ editor, onToggleInk, inkMode, documentVersion }: Ribbon
           box-sizing: border-box !important;
           width: ${width}mm !important;
           max-width: none !important;
-          min-height: ${height}mm !important;
+          min-height: 0 !important;
           padding: ${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm !important;
           margin: 0 !important;
           border: 0 !important;
