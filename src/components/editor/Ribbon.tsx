@@ -78,34 +78,253 @@ const BUILTIN_TEMPLATES: EditorTemplate[] = [
 function escapeTemplateText(value: string): string { return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
 
-async function readCompressedImage(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
+type ImageDimensions = { width: number; height: number };
+
+function getImageDimensionsFromHeader(bytes: Uint8Array, view: DataView): ImageDimensions | null {
+  const ascii = (start: number, length: number) =>
+    Array.from(bytes.subarray(start, start + length), (value) => String.fromCharCode(value)).join('');
+  const valid = (width: number, height: number): ImageDimensions | null =>
+    Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width * height <= 100_000_000
+      ? { width, height }
+      : null;
+
+  if (bytes.length >= 24 && ascii(0, 8) === '\x89PNG\r\n\x1a\n') {
+    return valid(view.getUint32(16, false), view.getUint32(20, false));
+  }
+
+  if (bytes.length >= 10 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) {
+    return valid(view.getUint16(6, true), view.getUint16(8, true));
+  }
+
+  if (bytes.length >= 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const kind = ascii(offset, 4);
+      const chunkSize = view.getUint32(offset + 4, true);
+      const payload = offset + 8;
+      if (payload + chunkSize > bytes.length) break;
+
+      if (kind === 'VP8X' && chunkSize >= 10) {
+        const width = 1 + bytes[payload + 4] + (bytes[payload + 5] << 8) + (bytes[payload + 6] << 16);
+        const height = 1 + bytes[payload + 7] + (bytes[payload + 8] << 8) + (bytes[payload + 9] << 16);
+        return valid(width, height);
+      }
+      if (kind === 'VP8L' && chunkSize >= 5 && bytes[payload] === 0x2f) {
+        const width = 1 + (((bytes[payload + 2] & 0x3f) << 8) | bytes[payload + 1]);
+        const height = 1 + (((bytes[payload + 4] & 0x0f) << 10) | (bytes[payload + 3] << 2) | ((bytes[payload + 2] & 0xc0) >> 6));
+        return valid(width, height);
+      }
+      if (kind === 'VP8 ' && chunkSize >= 10 &&
+          bytes[payload + 3] === 0x9d && bytes[payload + 4] === 0x01 && bytes[payload + 5] === 0x2a) {
+        const width = view.getUint16(payload + 6, true) & 0x3fff;
+        const height = view.getUint16(payload + 8, true) & 0x3fff;
+        return valid(width, height);
+      }
+      offset = payload + chunkSize + (chunkSize % 2);
+    }
+  }
+
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    let width = 0;
+    let height = 0;
+    let orientation = 1;
+
+    const readExifOrientation = (start: number): number => {
+      if (ascii(start, 6) !== 'Exif\u0000\u0000') return 1;
+      const tiff = start + 6;
+      if (tiff + 8 > bytes.length) return 1;
+      const byteOrder = ascii(tiff, 2);
+      if (byteOrder !== 'II' && byteOrder !== 'MM') return 1;
+      const littleEndian = byteOrder === 'II';
+      const ifd = tiff + view.getUint32(tiff + 4, littleEndian);
+      if (ifd + 2 > bytes.length) return 1;
+      const count = view.getUint16(ifd, littleEndian);
+      for (let index = 0; index < count; index += 1) {
+        const entry = ifd + 2 + index * 12;
+        if (entry + 12 > bytes.length) break;
+        if (view.getUint16(entry, littleEndian) === 0x0112 &&
+            view.getUint16(entry + 2, littleEndian) === 3 &&
+            view.getUint32(entry + 4, littleEndian) >= 1) {
+          return view.getUint16(entry + 8, littleEndian);
+        }
+      }
+      return 1;
+    };
+
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset++];
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+      if (offset + 2 > bytes.length) break;
+      const segmentLength = (bytes[offset] << 8) | bytes[offset + 1];
+      if (segmentLength < 2 || offset + segmentLength > bytes.length) break;
+      const payload = offset + 2;
+
+      if (marker === 0xe1) orientation = readExifOrientation(payload);
+      const isStartOfFrame = marker === 0xc0 || marker === 0xc1 || marker === 0xc2 || marker === 0xc3 ||
+        marker === 0xc5 || marker === 0xc6 || marker === 0xc7 || marker === 0xc9 ||
+        marker === 0xca || marker === 0xcb || marker === 0xcd || marker === 0xce || marker === 0xcf;
+      if (isStartOfFrame && payload + 5 < bytes.length) {
+        height = (bytes[payload + 1] << 8) | bytes[payload + 2];
+        width = (bytes[payload + 3] << 8) | bytes[payload + 4];
+      }
+      offset += segmentLength;
+      if (width && height) break;
+    }
+
+    if (orientation >= 5 && orientation <= 8) [width, height] = [height, width];
+    return valid(width, height);
+  }
+
+  return null;
+}
+
+function waitForImageOperation<T>(operation: Promise<T>, timeoutMessage: string, timeoutMs = 20_000): Promise<T> {
+  let timeoutId: number | undefined;
+  return Promise.race([
+    operation,
+    new Promise<T>((_, reject) => {
+      timeoutId = window.setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  });
+}
+
+async function bitmapForUpload(file: File, width: number, height: number): Promise<ImageBitmap> {
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('Questo browser non supporta la preparazione sicura delle immagini. Aggiorna Chrome o prova da un browser più recente.');
+  }
+
+  let timedOut = false;
+  const pending = createImageBitmap(file, {
+    resizeWidth: width,
+    resizeHeight: height,
+    resizeQuality: 'high',
+    imageOrientation: 'from-image',
+  }).then((bitmap) => {
+    if (timedOut) bitmap.close();
+    return bitmap;
+  });
+  let timeoutId: number | undefined;
   try {
-    const image = new Image();
-    image.src = objectUrl;
-    await image.decode();
-    const maxDimension = 1400;
-    const ratio = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Il browser non riesce a preparare l’immagine.');
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Compressione immagine non riuscita.')), 'image/jpeg', 0.74);
-    });
-    if (blob.size > 600 * 1024) throw new Error('L’immagine è ancora troppo pesante: scegli una versione più piccola.');
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Lettura immagine non riuscita.'));
-      reader.onerror = () => reject(new Error('Lettura immagine non riuscita.'));
-      reader.readAsDataURL(blob);
-    });
+    return await Promise.race([
+      pending,
+      new Promise<ImageBitmap>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          timedOut = true;
+          reject(new Error('La preparazione dell’immagine sta impiegando troppo tempo. Prova con una foto più piccola.'));
+        }, 25_000);
+      }),
+    ]);
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  }
+}
+
+async function readCompressedImage(file: File): Promise<{ src: string; width: number; height: number }> {
+  const header = await file.slice(0, 512 * 1024).arrayBuffer();
+  const dimensions = getImageDimensionsFromHeader(new Uint8Array(header), new DataView(header));
+  let bitmap: ImageBitmap | null = null;
+  let source: CanvasImageSource;
+  let sourceWidth = 0;
+  let sourceHeight = 0;
+  let objectUrl: string | null = null;
+  let fallbackImage: HTMLImageElement | null = null;
+
+  try {
+    if (dimensions) {
+      const ratio = Math.min(1, 1400 / Math.max(dimensions.width, dimensions.height));
+      const targetWidth = Math.max(1, Math.round(dimensions.width * ratio));
+      const targetHeight = Math.max(1, Math.round(dimensions.height * ratio));
+      try {
+        bitmap = await bitmapForUpload(file, targetWidth, targetHeight);
+        source = bitmap;
+        sourceWidth = bitmap.width;
+        sourceHeight = bitmap.height;
+      } catch (error) {
+        if (file.size > 4 * 1024 * 1024) throw error;
+        objectUrl = URL.createObjectURL(file);
+        fallbackImage = new Image();
+        fallbackImage.decoding = 'async';
+        fallbackImage.src = objectUrl;
+        await waitForImageOperation(fallbackImage.decode(), 'L’immagine non si è caricata entro il tempo previsto.');
+        source = fallbackImage;
+        sourceWidth = fallbackImage.naturalWidth;
+        sourceHeight = fallbackImage.naturalHeight;
+      }
+    } else {
+      if (file.size > 4 * 1024 * 1024) {
+        throw new Error('Non riesco a leggere le dimensioni di questa immagine. Esportala in JPG, PNG o WEBP e riprova.');
+      }
+      objectUrl = URL.createObjectURL(file);
+      fallbackImage = new Image();
+      fallbackImage.decoding = 'async';
+      fallbackImage.src = objectUrl;
+      await waitForImageOperation(fallbackImage.decode(), 'L’immagine non si è caricata entro il tempo previsto.');
+      source = fallbackImage;
+      sourceWidth = fallbackImage.naturalWidth;
+      sourceHeight = fallbackImage.naturalHeight;
+    }
+
+    if (!sourceWidth || !sourceHeight || sourceWidth * sourceHeight > 100_000_000) {
+      throw new Error('L’immagine ha dimensioni non valide o eccessive. Ridimensionala e riprova.');
+    }
+
+    const ratio = Math.min(1, 1400 / Math.max(sourceWidth, sourceHeight));
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('Il browser non riesce a preparare l’immagine.');
+
+    let compressedBlob: Blob | null = null;
+    const scales = [1, 0.84, 0.70, 0.58];
+    const qualities = [0.76, 0.68, 0.62, 0.56];
+    for (let attempt = 0; attempt < scales.length; attempt += 1) {
+      canvas.width = Math.max(1, Math.round(sourceWidth * ratio * scales[attempt]));
+      canvas.height = Math.max(1, Math.round(sourceHeight * ratio * scales[attempt]));
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      compressedBlob = await waitForImageOperation(
+        new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (result) => result ? resolve(result) : reject(new Error('Compressione immagine non riuscita.')),
+            'image/jpeg',
+            qualities[attempt]
+          );
+        }),
+        'La compressione dell’immagine è scaduta. Riprova con una foto più piccola.'
+      );
+      if (compressedBlob.size <= 600 * 1024) break;
+      compressedBlob = null;
+    }
+    if (!compressedBlob) {
+      throw new Error('L’immagine è ancora troppo pesante dopo la compressione. Riducila e riprova.');
+    }
+
+    const src = await waitForImageOperation(
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Lettura immagine non riuscita.'));
+        reader.onerror = () => reject(new Error('Lettura immagine non riuscita.'));
+        reader.onabort = () => reject(new Error('Lettura immagine interrotta.'));
+        reader.readAsDataURL(compressedBlob as Blob);
+      }),
+      'La lettura dell’immagine è scaduta. Riprova.'
+    );
+
+    return { src, width: canvas.width, height: canvas.height };
+  } finally {
+    bitmap?.close();
+    if (fallbackImage) fallbackImage.src = '';
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -113,9 +332,13 @@ interface RibbonProps {
   editor: Editor | null;
   onToggleInk: () => void;
   inkMode: boolean;
+  documentVersion: number;
 }
 
-export function Ribbon({ editor, onToggleInk, inkMode }: RibbonProps) {
+export function Ribbon({ editor, onToggleInk, inkMode, documentVersion }: RibbonProps) {
+  const documentVersionRef = useRef(documentVersion);
+  documentVersionRef.current = documentVersion;
+  const [imageUploading, setImageUploading] = useState(false);
   const [activeTab, setActiveTab] = useState<'Home' | 'Inserisci' | 'Tabella' | 'Layout' | 'Studio' | 'Pagine' | 'Modelli'>('Home');
   const [tabletPanelOpen, setTabletPanelOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
@@ -884,7 +1107,7 @@ export function Ribbon({ editor, onToggleInk, inkMode }: RibbonProps) {
             <input
               ref={imageInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
               className="sr-only"
               aria-label="Scegli immagine dal dispositivo"
               onChange={async (event) => {
@@ -897,41 +1120,62 @@ export function Ribbon({ editor, onToggleInk, inkMode }: RibbonProps) {
                   toast.error('L’editor non è pronto. Riapri il documento e riprova.');
                   return;
                 }
-                const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+                const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
                 if (!allowedTypes.includes(file.type)) {
-                  toast.error('Scegli un’immagine PNG, JPG, WEBP o GIF.');
+                  toast.error('Scegli un’immagine PNG, JPG, WEBP, GIF o AVIF.');
                   return;
                 }
                 if (file.size > 12 * 1024 * 1024) {
                   toast.error('Scegli un’immagine originale sotto 12 MB: verrà ridimensionata automaticamente.');
                   return;
                 }
+                if (imageUploading) return;
+
+                const uploadVersion = documentVersionRef.current;
+                const toastId = toast.loading('Preparazione immagine…');
+                setImageUploading(true);
                 let imageStage: 'preparazione' | 'inserimento' = 'preparazione';
                 try {
-                  const src = await readCompressedImage(file);
-                  // Compression is async: the user may have switched or closed the editor meanwhile.
-                  if (targetEditor.isDestroyed || !targetEditor.view.dom.isConnected) {
-                    toast.error('Il documento è cambiato mentre preparavo l’immagine. Riapri il documento corretto e riprova.');
-                    return;
+                  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+                  const prepared = await readCompressedImage(file);
+
+                  if (documentVersionRef.current !== uploadVersion) {
+                    throw new Error('Hai cambiato documento durante il caricamento. Seleziona di nuovo l’immagine nel documento corretto.');
                   }
+                  if (targetEditor.isDestroyed || !targetEditor.view.dom.isConnected) {
+                    throw new Error('L’editor è stato chiuso durante il caricamento. Riapri il documento e riprova.');
+                  }
+
                   imageStage = 'inserimento';
-                  const inserted = targetEditor.chain().focus().setImage({
-                    src, alt: file.name.replace(/\.[^.]+$/, ''),
+                  const displayWidth = Math.min(680, prepared.width);
+                  const displayHeight = Math.max(1, Math.round(displayWidth * prepared.height / prepared.width));
+                  const inserted = targetEditor.chain().focus().insertContent({
+                    type: 'image',
+                    attrs: {
+                      src: prepared.src,
+                      alt: file.name.replace(/\.[^.]+$/, ''),
+                      width: displayWidth,
+                      height: displayHeight,
+                    },
                   }).run();
                   if (!inserted) throw new Error('L’immagine non è stata inserita. Clicca nel foglio e riprova.');
-                  toast.success('Immagine ridimensionata e inserita nel documento.');
+                  toast.success('Immagine compressa e inserita nel documento.', { id: toastId });
                 } catch (error) {
                   console.error('[MedicalDocs] Errore durante ' + imageStage + ' dell’immagine.', error);
-                  toast.error(error instanceof Error ? error.message : 'Non è stato possibile leggere questa immagine.');
+                  toast.error(error instanceof Error ? error.message : 'Non è stato possibile leggere questa immagine.', { id: toastId });
+                } finally {
+                  setImageUploading(false);
                 }
               }}
             />
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50"
+              disabled={imageUploading}
+              aria-busy={imageUploading}
+              className="flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60"
             >
-              <FileUp className="h-4 w-4 text-emerald-600" /> <span>Carica immagine</span>
+              <FileUp className="h-4 w-4 text-emerald-600" /> <span>{imageUploading ? 'Elaborazione…' : 'Carica immagine'}</span>
             </button>
             <button
               type="button"
