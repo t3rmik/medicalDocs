@@ -4338,6 +4338,14 @@ button[data-md-sidebar-expand="true"]:focus-visible { outline: 2px solid #3cbdb5
     box-shadow: none !important;
   }
 
+  /* PaginationPlus inserts a large screen-only spacer before virtual pages. */
+  .ProseMirror.editor-page .rm-page-break {
+    display: none !important;
+    margin: 0 !important;
+    height: 0 !important;
+    border: 0 !important;
+  }
+
   .ProseMirror.editor-page table {
     max-width: 100% !important;
     border-collapse: collapse;
